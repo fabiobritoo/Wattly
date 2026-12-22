@@ -163,9 +163,16 @@ function CalibrarInner() {
             (use valor negativo). Some quantos itens precisar; o total é somado abaixo sozinho.
           </p>
           {items.map((it, idx) => (
-            <div key={it.id} style={{ display: "flex", gap: 8, alignItems: "flex-end", marginBottom: 10 }}>
-              <div className="field" style={{ flex: 2, marginBottom: 0 }}>
-                {idx === 0 && <label htmlFor={`cal-item-label-${it.id}`}>Item (opcional)</label>}
+            <div
+              key={it.id}
+              style={{
+                marginBottom: 14,
+                paddingBottom: idx < items.length - 1 ? 14 : 0,
+                borderBottom: idx < items.length - 1 ? "1px solid var(--color-border)" : "none",
+              }}
+            >
+              <div className="field" style={{ marginBottom: 8 }}>
+                <label htmlFor={`cal-item-label-${it.id}`}>Item (opcional)</label>
                 <input
                   id={`cal-item-label-${it.id}`}
                   type="text"
@@ -174,28 +181,39 @@ function CalibrarInner() {
                   onChange={(e) => updateItem(it.id, { label: e.target.value })}
                 />
               </div>
-              <div className="field" style={{ flex: 1, marginBottom: 0 }}>
-                {idx === 0 && <label htmlFor={`cal-item-valor-${it.id}`}>Valor (R$)</label>}
-                <input
-                  id={`cal-item-valor-${it.id}`}
-                  type="number"
-                  inputMode="decimal"
-                  step="0.01"
-                  placeholder="Ex: 1.50"
-                  value={it.valor}
-                  onChange={(e) => updateItem(it.id, { valor: e.target.value })}
-                />
+              {/* Only 2 flex children here (not 3) so it still fits a narrow
+                  phone screen without squeezing the inputs and pushing the
+                  page wider — the label above gets its own full-width line
+                  instead of sharing this one. */}
+              <div style={{ display: "flex", gap: 8, alignItems: "flex-end" }}>
+                {/* minWidth: 0 overrides the flex item's default min-width:
+                    auto — without it, the input won't actually shrink below
+                    its own content width no matter what flex:1 says, and on
+                    a narrow phone it pushes the "Remover" button (and the
+                    whole page) past the right edge. */}
+                <div className="field" style={{ flex: 1, minWidth: 0, marginBottom: 0 }}>
+                  <label htmlFor={`cal-item-valor-${it.id}`}>Valor (R$)</label>
+                  <input
+                    id={`cal-item-valor-${it.id}`}
+                    type="number"
+                    inputMode="decimal"
+                    step="0.01"
+                    placeholder="Ex: 1.50"
+                    value={it.valor}
+                    onChange={(e) => updateItem(it.id, { valor: e.target.value })}
+                  />
+                </div>
+                <button
+                  type="button"
+                  className="link-btn"
+                  onClick={() => removeItem(it.id)}
+                  disabled={items.length === 1}
+                  aria-label="Remover item"
+                  style={{ marginBottom: 10, flexShrink: 0, opacity: items.length === 1 ? 0.4 : 1 }}
+                >
+                  ✕ Remover
+                </button>
               </div>
-              <button
-                type="button"
-                className="link-btn"
-                onClick={() => removeItem(it.id)}
-                disabled={items.length === 1}
-                aria-label="Remover item"
-                style={{ marginBottom: 10, opacity: items.length === 1 ? 0.4 : 1 }}
-              >
-                ✕
-              </button>
             </div>
           ))}
           <button type="button" className="btn btn-secondary" onClick={addItem} style={{ marginBottom: 12 }}>
