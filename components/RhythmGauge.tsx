@@ -83,7 +83,11 @@ export default function RhythmGauge({
       </svg>
 
       <p className="meter-value" style={{ marginTop: -8, marginBottom: 0 }}>
-        {dailyAverageKwh.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}
+        {/* 2 decimals — matches every other "média diária" readout in the
+            app (dashboard stat block, Histórico, PDF report); this gauge
+            used to show 1 decimal, which could visibly disagree with the
+            number right above it for the exact same value. */}
+        {dailyAverageKwh.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
         <span className="meter-unit">kWh/dia</span>
       </p>
       {statusLabel && (

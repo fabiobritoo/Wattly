@@ -2,6 +2,7 @@ import { PDFDocument, StandardFonts, rgb, PDFFont, PDFPage } from "pdf-lib";
 import { computeSummary, type Period as CalcPeriod, type Reading as CalcReading } from "@/lib/calc";
 import { FLAG_LABELS, type TariffFlag } from "@/lib/tariffFlags";
 import { APP_VERSION } from "@/lib/version";
+import { fmtKwh as fmtKwhBase, fmtBRL as fmtReais } from "@/lib/format";
 
 export type ReportNote = { date: string; text: string };
 
@@ -22,14 +23,12 @@ const MUTED = rgb(0x5b / 255, 0x66 / 255, 0x78 / 255);
 const BORDER = rgb(0xe6 / 255, 0xeb / 255, 0xf3 / 255);
 const ALERT = rgb(0xef / 255, 0x44 / 255, 0x44 / 255);
 
+// Same underlying number formatting as the rest of the app (lib/format.ts),
+// just with the " kWh" suffix baked in — every call site in this file wants
+// it, unlike the live UI where callers append it themselves.
 function fmtKwh(v: number | null | undefined, decimals = 1) {
   if (v === null || v === undefined || Number.isNaN(v)) return "—";
-  return `${v.toLocaleString("pt-BR", { minimumFractionDigits: decimals, maximumFractionDigits: decimals })} kWh`;
-}
-
-function fmtReais(v: number | null | undefined) {
-  if (v === null || v === undefined || Number.isNaN(v)) return "—";
-  return v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+  return `${fmtKwhBase(v, decimals)} kWh`;
 }
 
 function fmtDate(iso: string) {

@@ -1,19 +1,9 @@
 "use client";
 
 import { ChevronIcon } from "@/components/icons";
+import { fmtKwh, fmtKwhDelta, fmtDateTime } from "@/lib/format";
 
 type Reading = { id: number; reading_at: string; kwh_reading: number };
-
-function fmtKwh(v: number, decimals = 1) {
-  return v.toLocaleString("pt-BR", { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
-}
-
-function fmtDateTime(iso: string) {
-  const d = new Date(iso);
-  const datePart = d.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit", year: "2-digit" });
-  const timePart = d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
-  return `${datePart} às ${timePart}`;
-}
 
 export default function AllReadingsModal({
   readings,
@@ -64,7 +54,7 @@ export default function AllReadingsModal({
                 >
                   <td>{fmtDateTime(r.reading_at)}</td>
                   <td>{fmtKwh(r.kwh_reading)} kWh</td>
-                  <td>{r.delta !== null ? `+${fmtKwh(r.delta)} kWh` : "—"}</td>
+                  <td>{r.delta !== null ? `${fmtKwhDelta(r.delta)} kWh` : "—"}</td>
                   <td className="readings-table-chevron">
                     <ChevronIcon size={16} />
                   </td>

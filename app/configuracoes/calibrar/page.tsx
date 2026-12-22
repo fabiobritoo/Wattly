@@ -4,6 +4,7 @@ import { Suspense, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { SettingsIcon } from "@/components/icons";
+import { fmtBRL } from "@/lib/format";
 
 type Item = { id: number; label: string; valor: string };
 
@@ -15,10 +16,6 @@ function newItem(): Item {
 function parseNum(s: string): number {
   const n = Number(s);
   return Number.isFinite(n) ? n : 0;
-}
-
-function fmtReais(n: number): string {
-  return n.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
 export default function CalibrarPage() {
@@ -136,7 +133,7 @@ function CalibrarInner() {
             />
           </div>
           <p style={{ fontSize: 12.5, color: "var(--color-text-muted)", margin: 0 }}>
-            Total de energia: <strong>R$ {fmtReais(energiaTotal)}</strong>
+            Total de energia: <strong>{fmtBRL(energiaTotal)}</strong>
           </p>
         </div>
 
@@ -220,7 +217,7 @@ function CalibrarInner() {
             + Adicionar item
           </button>
           <p style={{ fontSize: 12.5, color: "var(--color-text-muted)", margin: 0 }}>
-            Soma de tudo mais: <strong>R$ {fmtReais(outrosTotal)}</strong>
+            Soma de tudo mais: <strong>{fmtBRL(outrosTotal)}</strong>
           </p>
         </div>
 

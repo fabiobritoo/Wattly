@@ -6,6 +6,7 @@ import { HistoryIcon } from "@/components/icons";
 import { DATA_CHANGED_EVENT } from "@/lib/events";
 import ReadingForm from "@/components/ReadingForm";
 import AllReadingsModal from "@/components/AllReadingsModal";
+import { fmtKwh, fmtBRL, fmtDate } from "@/lib/format";
 
 type DayConsumption = { date: string; consumption: number };
 
@@ -36,21 +37,6 @@ type Reading = { id: number; reading_at: string; kwh_reading: number };
 function pctChange(value: number | null, base: number | null): number | null {
   if (value == null || base == null || base === 0) return null;
   return ((value - base) / base) * 100;
-}
-
-function fmtBRL(v: number | null | undefined) {
-  if (v === null || v === undefined || Number.isNaN(v)) return "—";
-  return v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
-}
-
-function fmtKwh(v: number | null | undefined, decimals = 1) {
-  if (v === null || v === undefined || Number.isNaN(v)) return "—";
-  return v.toLocaleString("pt-BR", { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
-}
-
-function fmtDate(iso: string) {
-  const [y, m, d] = iso.split("-");
-  return `${d}/${m}/${y.slice(2)}`;
 }
 
 const MONTH_LABELS = [
@@ -331,7 +317,10 @@ export default function HistoricoPage() {
                 </p>
                 {s.forecastCostReais != null && (
                   <p style={{ fontSize: 13, fontWeight: 600, color: "var(--color-secondary)", margin: "2px 0 0" }}>
-                    ≈ {fmtBRL(s.forecastCostReais)}
+                    ≈ {fmtBRL(s.forecastCostReais)}{" "}
+                    <span style={{ fontSize: 11, fontWeight: 500, color: "var(--color-text-muted)" }}>
+                      (conta estimada)
+                    </span>
                   </p>
                 )}
 

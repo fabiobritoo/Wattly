@@ -10,6 +10,7 @@ import AllReadingsModal from "@/components/AllReadingsModal";
 import { AlertIcon, ChevronIcon, ConsumptionIcon, ForecastIcon } from "@/components/icons";
 import { DATA_CHANGED_EVENT } from "@/lib/events";
 import { FLAG_LABELS, type TariffFlag } from "@/lib/tariffFlags";
+import { fmtKwh, fmtKwhDelta, fmtBRL, fmtDate, fmtDateTime } from "@/lib/format";
 
 type Period = {
   id: number;
@@ -49,28 +50,6 @@ type Summary = {
   currentCostReais: number | null;
   forecastCostReais: number | null;
 };
-
-function fmtKwh(v: number | null | undefined, decimals = 1) {
-  if (v === null || v === undefined || Number.isNaN(v)) return "—";
-  return v.toLocaleString("pt-BR", { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
-}
-
-function fmtBRL(v: number | null | undefined) {
-  if (v === null || v === undefined || Number.isNaN(v)) return "—";
-  return v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
-}
-
-function fmtDate(iso: string) {
-  const [y, m, d] = iso.split("-");
-  return `${d}/${m}/${y.slice(2)}`;
-}
-
-function fmtDateTime(iso: string) {
-  const d = new Date(iso);
-  const datePart = d.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" });
-  const timePart = d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
-  return `${datePart} às ${timePart}`;
-}
 
 const statusLabels: Record<Summary["status"], { label: string; className: string }> = {
   sem_dados: { label: "Sem dados ainda", className: "status-ok" },
@@ -115,7 +94,7 @@ function ReadingsTable({
             <tr key={r.id} className="readings-table-row" onClick={() => onEdit(r)}>
               <td>{fmtDateTime(r.reading_at)}</td>
               <td>{fmtKwh(r.kwh_reading, 1)} kWh</td>
-              <td>{r.delta !== null ? `+${fmtKwh(r.delta, 1)} kWh` : "—"}</td>
+              <td>{r.delta !== null ? `${fmtKwhDelta(r.delta)} kWh` : "—"}</td>
               <td className="readings-table-chevron">
                 <ChevronIcon size={16} />
               </td>
@@ -350,7 +329,14 @@ export default function DashboardPage() {
           </p>
         )}
         {s.todayVariationKwh !== null && (
-          <span className="variation-up">↑ {fmtKwh(s.todayVariationKwh)} kWh desde a última leitura</span>
+          // The arrow encodes the sign (matches the ↑/↓ convention used for
+          // every other variation/comparison in the app), so the number
+          // itself is shown as an absolute value — a retroactive correction
+          // can legitimately lower a reading, and showing "↑" next to a
+          // negative value here used to read as self-contradictory.
+          <span className="variation-up">
+            {s.todayVariationKwh >= 0 ? "↑" : "↓"} {fmtKwh(Math.abs(s.todayVariationKwh))} kWh desde a última leitura
+          </span>
         )}
         {s.lastReadingAt && (
           <p style={{ fontSize: 12, color: "var(--color-text-muted)", marginTop: 6 }}>
@@ -496,7 +482,7 @@ export default function DashboardPage() {
                   }}
                 >
                   {s.forecastFinalKwh > period.goal_kwh ? "+" : ""}
-                  {fmtKwh(s.forecastFinalKwh - period.goal_kwh)} kWh{" "}
+                  {fmtKwh(Math.abs(s.forecastFinalKwh - period.goal_kwh))} kWh{" "}
                   {s.forecastFinalKwh > period.goal_kwh ? "acima da meta" : "abaixo da meta"}
                 </span>
               )}

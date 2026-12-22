@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { parseReadingsCsv, type ParsedReading } from "@/lib/csv";
+import { fmtDateTime } from "@/lib/format";
 
 export default function ReadingsImport({
   periodId,
@@ -114,9 +115,8 @@ export default function ReadingsImport({
       {parsed.length > 0 && (
         <>
           <p style={{ fontSize: 13, marginBottom: 12 }}>
-            {parsed.length} leituras reconhecidas — de{" "}
-            <strong>{new Date(first.reading_at).toLocaleString("pt-BR")}</strong> até{" "}
-            <strong>{new Date(last.reading_at).toLocaleString("pt-BR")}</strong>.
+            {parsed.length} leituras reconhecidas — de <strong>{fmtDateTime(first.reading_at)}</strong> até{" "}
+            <strong>{fmtDateTime(last.reading_at)}</strong>.
           </p>
 
           <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, marginBottom: 14 }}>

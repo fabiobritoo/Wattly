@@ -8,6 +8,7 @@ import ReadingsImport from "@/components/ReadingsImport";
 import { SettingsIcon } from "@/components/icons";
 import { APP_VERSION } from "@/lib/version";
 import { FLAG_LABELS, ANEEL_FLAG_SURCHARGE_PER_100KWH, type TariffFlag } from "@/lib/tariffFlags";
+import { fmtDate as fmtDateShort } from "@/lib/format";
 
 type Period = {
   id: number;
@@ -22,11 +23,6 @@ type Period = {
   fixed_fees_reais: number | null;
   isCurrent?: boolean;
 };
-
-function fmtDateShort(iso: string): string {
-  const [y, m, d] = iso.split("-");
-  return `${d}/${m}/${y.slice(2)}`;
-}
 
 /** Inclusive day count (day 1 = start_date itself), matching lib/calc.ts. */
 function totalDaysOf(startDate: string, endDate: string): number | null {
@@ -373,7 +369,7 @@ function ConfiguracoesInner() {
               target="_blank"
               rel="noopener noreferrer"
             >
-              Ver relatório
+              Relatório
             </a>
           )}
         </div>
@@ -462,7 +458,6 @@ function ConfiguracoesInner() {
             <Link
               className="link-btn"
               href={`/configuracoes/calibrar${periodIdParam ? `?period=${periodIdParam}` : ""}`}
-              style={{ fontSize: 13 }}
             >
               Calibrar pela última fatura
             </Link>
