@@ -1,8 +1,8 @@
 "use client";
 
-import { Suspense, useCallback, useEffect, useState } from "react";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import InstallGuide, { useIsInstalled } from "@/components/InstallGuide";
 import ReadingsImport from "@/components/ReadingsImport";
 import { SettingsIcon } from "@/components/icons";
@@ -53,12 +53,30 @@ export default function ConfiguracoesPage() {
 }
 
 function ConfiguracoesInner() {
+  const router = useRouter();
   const searchParams = useSearchParams();
   // ?period=<id> opens this screen scoped to a SPECIFIC (possibly archived)
   // period instead of always the current one — the entry point Histórico
   // uses for "Editar dados" on any past period, so bandeira/tarifa/leituras
   // can be corrected retroactively once the real bill arrives.
   const periodIdParam = searchParams.get("period");
+  // Returning from /configuracoes/calibrar carries the computed values as
+  // query params instead of component state, since it's a full navigation
+  // to a separate screen rather than a modal/toggle.
+  const calTariffRate = searchParams.get("calTariffRate");
+  const calFlagSurcharge = searchParams.get("calFlagSurcharge");
+  const calFixedFees = searchParams.get("calFixedFees");
+  // Snapshot of the above, taken once on mount — load() re-applies this same
+  // snapshot every time it resolves (even if it runs more than once, e.g.
+  // React's dev-mode double-invoke of effects) instead of reading the live
+  // query params, which get stripped from the URL shortly after. Without
+  // this, a second/slower load() finishing after the strip would silently
+  // overwrite the just-applied calibration with the period's old values.
+  const initialCalRef = useRef(
+    calTariffRate != null
+      ? { tariffRate: calTariffRate, flagSurcharge: calFlagSurcharge, fixedFees: calFixedFees }
+      : null
+  );
 
   const [period, setPeriod] = useState<Period | null>(null);
   const [defaults, setDefaults] = useState<TariffDefaults | null>(null);
@@ -66,6 +84,10 @@ function ConfiguracoesInner() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
+  // True right after returning from /configuracoes/calibrar — shows a one-time
+  // banner confirming the calculated values were filled in below, since there's
+  // no inline "Calcular" button click to react to on this screen anymore.
+  const [calibrated, setCalibrated] = useState(false);
   const [showInstall, setShowInstall] = useState(false);
   const installed = useIsInstalled();
   const [mode, setMode] = useState<"edit" | "new">("edit");
@@ -84,35 +106,6 @@ function ConfiguracoesInner() {
   const [tariffFlag, setTariffFlag] = useState<TariffFlag>("verde");
   const [flagSurcharge, setFlagSurcharge] = useState("");
   const [fixedFees, setFixedFees] = useState("");
-
-  // "Calibrar pela fatura" — lets the user re-derive tariff_rate,
-  // flag_surcharge_rate and fixed_fees_reais straight from the numbers
-  // printed on a real bill, instead of trusting stale defaults. The ANEEL
-  // base rate for the bandeira surcharge doesn't include taxes (ICMS/PIS/
-  // COFINS), while the energy rate here is already tax-inclusive — so a
-  // bandeira ≠ verde period calibrated only from the ANEEL default tends to
-  // under-estimate cost. Real bills are the source of truth.
-  const [showCalibrate, setShowCalibrate] = useState(false);
-  const [calKwh, setCalKwh] = useState("");
-  const [calEnergyReais, setCalEnergyReais] = useState("");
-  const [calFlagReais, setCalFlagReais] = useState("");
-  const [calOtherReais, setCalOtherReais] = useState("");
-
-  function applyCalibration() {
-    const kwh = Number(calKwh);
-    if (!kwh || kwh <= 0) return;
-
-    const energy = Number(calEnergyReais || 0);
-    const flag = Number(calFlagReais || 0);
-    const other = Number(calOtherReais || 0);
-
-    setTariffRate((energy / kwh).toFixed(8));
-    if (flag > 0) {
-      setFlagSurcharge(((flag / kwh) * 100).toFixed(4));
-    }
-    setFixedFees(other.toFixed(2));
-    setShowCalibrate(false);
-  }
 
   function fillFormFrom(p: Period) {
     setStartDate(p.start_date);
@@ -171,6 +164,16 @@ function ConfiguracoesInner() {
         // instead of blank fields.
         fillFormFromDefaults(defaultsData.defaults ?? null);
       }
+      // Applied AFTER fillFormFrom/fillFormFromDefaults so it wins, and
+      // reads from the stable snapshot (not the live query params) so it's
+      // reapplied identically even if load() ends up running more than once.
+      const cal = initialCalRef.current;
+      if (cal) {
+        setTariffRate(cal.tariffRate);
+        if (cal.flagSurcharge != null) setFlagSurcharge(cal.flagSurcharge);
+        if (cal.fixedFees != null) setFixedFees(cal.fixedFees);
+        setCalibrated(true);
+      }
       setError(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Erro desconhecido.");
@@ -182,6 +185,22 @@ function ConfiguracoesInner() {
   useEffect(() => {
     load();
   }, [load]);
+
+  // Strips the cal* params from the URL once, so a later refresh doesn't
+  // re-apply stale numbers — kept independent of load()'s own timing (see
+  // initialCalRef above) so it can't race with, or undo, the applied values.
+  const strippedCalParams = useRef(false);
+  useEffect(() => {
+    if (strippedCalParams.current) return;
+    if (calTariffRate == null) return;
+    strippedCalParams.current = true;
+    const params = new URLSearchParams(searchParams.toString());
+    params.delete("calTariffRate");
+    params.delete("calFlagSurcharge");
+    params.delete("calFixedFees");
+    const qs = params.toString();
+    router.replace(qs ? `/configuracoes?${qs}` : "/configuracoes");
+  }, [calTariffRate, searchParams, router]);
 
   function startNewPeriod() {
     setMode("new");
@@ -440,86 +459,19 @@ function ConfiguracoesInner() {
           </div>
 
           <div className="field" style={{ marginTop: -6 }}>
-            <button
-              type="button"
+            <Link
               className="link-btn"
-              onClick={() => setShowCalibrate((v) => !v)}
+              href={`/configuracoes/calibrar${periodIdParam ? `?period=${periodIdParam}` : ""}`}
               style={{ fontSize: 13 }}
             >
-              {showCalibrate ? "Fechar calibração" : "Calibrar pela última fatura"}
-            </button>
+              Calibrar pela última fatura
+            </Link>
           </div>
 
-          {showCalibrate && (
-            <div
-              style={{
-                background: "var(--color-bg)",
-                borderRadius: "var(--radius-md)",
-                padding: "14px 16px",
-                marginBottom: 16,
-              }}
-            >
-              <p style={{ fontSize: 12.5, color: "var(--color-text-muted)", marginTop: 0, marginBottom: 10 }}>
-                Preencha com os valores exatos do boleto e a tarifa, a bandeira e as taxas fixas são
-                recalculadas automaticamente — evita ter que fazer conta de cabeça, e reduz o erro entre a
-                previsão e a fatura real.
-              </p>
-              <div className="field">
-                <label htmlFor="cal-kwh">Consumo do boleto (kWh)</label>
-                <input
-                  id="cal-kwh"
-                  type="number"
-                  inputMode="decimal"
-                  step="0.01"
-                  placeholder="Ex: 92"
-                  value={calKwh}
-                  onChange={(e) => setCalKwh(e.target.value)}
-                />
-              </div>
-              <div className="field">
-                <label htmlFor="cal-energy">Valor de "Consumo-TUSD" + "Consumo-TE" (R$)</label>
-                <input
-                  id="cal-energy"
-                  type="number"
-                  inputMode="decimal"
-                  step="0.01"
-                  placeholder="Ex: 97.03"
-                  value={calEnergyReais}
-                  onChange={(e) => setCalEnergyReais(e.target.value)}
-                />
-              </div>
-              <div className="field">
-                <label htmlFor="cal-flag">Valor da linha "Acrés. Bandeira" (R$) — 0 se verde</label>
-                <input
-                  id="cal-flag"
-                  type="number"
-                  inputMode="decimal"
-                  step="0.01"
-                  placeholder="Ex: 2.28"
-                  value={calFlagReais}
-                  onChange={(e) => setCalFlagReais(e.target.value)}
-                />
-              </div>
-              <div className="field" style={{ marginBottom: 12 }}>
-                <label htmlFor="cal-other">Soma de tudo mais (iluminação, ICMS-CDE, créditos...) (R$)</label>
-                <input
-                  id="cal-other"
-                  type="number"
-                  inputMode="decimal"
-                  step="0.01"
-                  placeholder="Ex: 2.00 (pode ser negativo)"
-                  value={calOtherReais}
-                  onChange={(e) => setCalOtherReais(e.target.value)}
-                />
-                <p style={{ fontSize: 11.5, color: "var(--color-text-muted)", margin: "2px 0 0" }}>
-                  Some linhas como "Ilum. Púb. Municipal" e "ICMS-CDE", e subtraia créditos (ex: linha
-                  "ITAIPU" negativa). O resultado pode ser negativo — e costuma variar de mês a mês.
-                </p>
-              </div>
-              <button type="button" className="btn btn-secondary" onClick={applyCalibration}>
-                Calcular e preencher os campos abaixo
-              </button>
-            </div>
+          {calibrated && (
+            <p style={{ color: "var(--color-primary-dark)", fontSize: 13, marginTop: -6, marginBottom: 16 }}>
+              Valores calculados a partir da fatura preenchidos abaixo — confira e salve.
+            </p>
           )}
 
           {tariffRate && (
