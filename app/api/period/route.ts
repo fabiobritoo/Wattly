@@ -26,18 +26,39 @@ function withEffectiveGoal<T extends Record<string, any>>(period: T): T {
   return { ...period, goal_kwh: effectiveGoalKwh(period as any) };
 }
 
-export async function GET() {
+export async function GET(req: Request) {
   try {
     await migrate();
     const sql = getSql();
-    const rows = await sql`
-      SELECT id, start_date::text AS start_date, end_date::text AS end_date, initial_kwh, goal_kwh,
-             goal_kwh_per_day, tariff_rate, tariff_flag, flag_surcharge_rate, fixed_fees_reais
-      FROM periods
-      ORDER BY created_at DESC
-      LIMIT 1
-    `;
-    const period = rows[0] ? withEffectiveGoal(normalizeNumericFields(rows[0], PERIOD_NUMERIC_FIELDS)) : null;
+    const { searchParams } = new URL(req.url);
+    const idParam = searchParams.get("id");
+
+    // The id of whatever period is actually "current" (most recently
+    // created) — needed even when fetching a specific historical period by
+    // id, so the caller can tell the two apart (e.g. to hide "iniciar novo
+    // período" while editing an old one).
+    const currentRows = await sql`SELECT id FROM periods ORDER BY created_at DESC LIMIT 1`;
+    const currentId: number | null = currentRows[0]?.id ?? null;
+
+    const rows = idParam
+      ? await sql`
+          SELECT id, start_date::text AS start_date, end_date::text AS end_date, initial_kwh, goal_kwh,
+                 goal_kwh_per_day, tariff_rate, tariff_flag, flag_surcharge_rate, fixed_fees_reais,
+                 bandeira_confirmed_month
+          FROM periods
+          WHERE id = ${idParam}
+        `
+      : await sql`
+          SELECT id, start_date::text AS start_date, end_date::text AS end_date, initial_kwh, goal_kwh,
+                 goal_kwh_per_day, tariff_rate, tariff_flag, flag_surcharge_rate, fixed_fees_reais,
+                 bandeira_confirmed_month
+          FROM periods
+          ORDER BY created_at DESC
+          LIMIT 1
+        `;
+    const period = rows[0]
+      ? { ...withEffectiveGoal(normalizeNumericFields(rows[0], PERIOD_NUMERIC_FIELDS)), isCurrent: rows[0].id === currentId }
+      : null;
     return jsonNoStore({ period });
   } catch (err) {
     return errorResponse(err);
@@ -91,6 +112,14 @@ export async function POST(req: Request) {
         ? flag_surcharge_rate
         : null;
     const fixedFeesValue = fixed_fees_reais === "" || fixed_fees_reais === undefined ? null : fixed_fees_reais;
+    // Any save that includes a bandeira stamps "reviewed this month" —
+    // covers both an actual flag change and a one-tap "ainda é essa"
+    // confirmation (which resubmits the same flag unchanged). Computed in
+    // America/Recife, not server/UTC time, since a save made late at night
+    // UTC-side shouldn't land in the wrong month for a Recife-based person.
+    const bandeiraConfirmedMonthValue = tariffFlagValue
+      ? new Date().toLocaleDateString("en-CA", { timeZone: "America/Recife", year: "numeric", month: "2-digit" }).slice(0, 7)
+      : null;
 
     let rows;
     if (id) {
@@ -105,21 +134,31 @@ export async function POST(req: Request) {
             tariff_flag = ${tariffFlagValue},
             flag_surcharge_rate = ${flagSurchargeValue},
             fixed_fees_reais = ${fixedFeesValue},
+            bandeira_confirmed_month = ${bandeiraConfirmedMonthValue},
             updated_at = now()
         WHERE id = ${id}
         RETURNING id, start_date::text AS start_date, end_date::text AS end_date, initial_kwh, goal_kwh,
-                  goal_kwh_per_day, tariff_rate, tariff_flag, flag_surcharge_rate, fixed_fees_reais
+                  goal_kwh_per_day, tariff_rate, tariff_flag, flag_surcharge_rate, fixed_fees_reais,
+                  bandeira_confirmed_month
       `;
     } else {
       rows = await sql`
-        INSERT INTO periods (start_date, end_date, initial_kwh, goal_kwh, goal_kwh_per_day, tariff_rate, tariff_flag, flag_surcharge_rate, fixed_fees_reais)
-        VALUES (${start_date}, ${end_date}, ${initial_kwh}, ${goalTotalValue}, ${goalPerDayValue}, ${tariffRateValue}, ${tariffFlagValue}, ${flagSurchargeValue}, ${fixedFeesValue})
+        INSERT INTO periods (start_date, end_date, initial_kwh, goal_kwh, goal_kwh_per_day, tariff_rate, tariff_flag, flag_surcharge_rate, fixed_fees_reais, bandeira_confirmed_month)
+        VALUES (${start_date}, ${end_date}, ${initial_kwh}, ${goalTotalValue}, ${goalPerDayValue}, ${tariffRateValue}, ${tariffFlagValue}, ${flagSurchargeValue}, ${fixedFeesValue}, ${bandeiraConfirmedMonthValue})
         RETURNING id, start_date::text AS start_date, end_date::text AS end_date, initial_kwh, goal_kwh,
-                  goal_kwh_per_day, tariff_rate, tariff_flag, flag_surcharge_rate, fixed_fees_reais
+                  goal_kwh_per_day, tariff_rate, tariff_flag, flag_surcharge_rate, fixed_fees_reais,
+                  bandeira_confirmed_month
       `;
     }
 
-    return jsonNoStore({ period: withEffectiveGoal(normalizeNumericFields(rows[0], PERIOD_NUMERIC_FIELDS)) });
+    // Whatever was just saved is necessarily the most recently touched row,
+    // but not necessarily the most recently CREATED one (editing an old
+    // period must not make it look "current") — re-check against the real
+    // current id instead of assuming.
+    const currentRows = await sql`SELECT id FROM periods ORDER BY created_at DESC LIMIT 1`;
+    const isCurrent = rows[0]?.id === currentRows[0]?.id;
+
+    return jsonNoStore({ period: { ...withEffectiveGoal(normalizeNumericFields(rows[0], PERIOD_NUMERIC_FIELDS)), isCurrent } });
   } catch (err) {
     return errorResponse(err);
   }

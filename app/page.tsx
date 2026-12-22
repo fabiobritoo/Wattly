@@ -9,6 +9,7 @@ import RhythmGauge from "@/components/RhythmGauge";
 import AllReadingsModal from "@/components/AllReadingsModal";
 import { AlertIcon, ChevronIcon, ConsumptionIcon, ForecastIcon } from "@/components/icons";
 import { DATA_CHANGED_EVENT } from "@/lib/events";
+import { FLAG_LABELS, type TariffFlag } from "@/lib/tariffFlags";
 
 type Period = {
   id: number;
@@ -16,7 +17,14 @@ type Period = {
   end_date: string;
   initial_kwh: number;
   goal_kwh: number | null;
+  goal_kwh_per_day: number | null;
+  tariff_rate: number | null;
+  tariff_flag: TariffFlag | null;
+  flag_surcharge_rate: number | null;
+  fixed_fees_reais: number | null;
+  bandeira_confirmed_month: string | null;
 };
+type Comparison = { previousDailyAverageKwh: number; diffPct: number } | null;
 type Reading = { id: number; reading_at: string; kwh_reading: number };
 type Note = { id: number; date: string; text: string };
 type Summary = {
@@ -149,12 +157,14 @@ export default function DashboardPage() {
   const [readings, setReadings] = useState<Reading[]>([]);
   const [lastNote, setLastNote] = useState<Note | null>(null);
   const [summary, setSummary] = useState<Summary | null>(null);
+  const [comparison, setComparison] = useState<Comparison>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [showForm, setShowForm] = useState(false);
   const [editingReading, setEditingReading] = useState<Reading | null>(null);
   const [showAllReadings, setShowAllReadings] = useState(false);
   const [evolutionView, setEvolutionView] = useState<"chart" | "daily" | "table">("daily");
+  const [confirmingFlag, setConfirmingFlag] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -165,6 +175,7 @@ export default function DashboardPage() {
       setReadings(data.readings ?? []);
       setLastNote(data.lastNote ?? null);
       setSummary(data.summary);
+      setComparison(data.comparison ?? null);
       setError(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Erro desconhecido.");
@@ -172,6 +183,42 @@ export default function DashboardPage() {
       setLoading(false);
     }
   }, []);
+
+  // Current calendar month in America/Recife, "YYYY-MM" — matches the format
+  // the server stamps onto bandeira_confirmed_month, so the two compare as
+  // plain strings with no date parsing on this side.
+  function currentMonthKeyRecife(): string {
+    return new Date().toLocaleDateString("en-CA", { timeZone: "America/Recife", year: "numeric", month: "2-digit" }).slice(0, 7);
+  }
+
+  async function confirmBandeira(flag: Period["tariff_flag"]) {
+    if (!period) return;
+    setConfirmingFlag(true);
+    try {
+      const res = await fetch("/api/period", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id: period.id,
+          start_date: period.start_date,
+          end_date: period.end_date,
+          initial_kwh: period.initial_kwh,
+          goal_kwh_per_day: period.goal_kwh_per_day,
+          tariff_rate: period.tariff_rate,
+          tariff_flag: flag,
+          flag_surcharge_rate: period.flag_surcharge_rate,
+          fixed_fees_reais: period.fixed_fees_reais,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Erro ao confirmar bandeira.");
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Erro desconhecido.");
+    } finally {
+      setConfirmingFlag(false);
+    }
+  }
 
   useEffect(() => {
     load();
@@ -240,6 +287,39 @@ export default function DashboardPage() {
             style={{ flexShrink: 0, marginTop: 1, color: s.alertLevel === "danger" ? "var(--color-alert-dark)" : "var(--color-accent-dark)" }}
           />
           <p style={{ margin: 0, fontSize: 13.5, fontWeight: 600 }}>{s.alertMessage}</p>
+        </div>
+      )}
+
+      {period.tariff_flag && period.bandeira_confirmed_month !== currentMonthKeyRecife() && (
+        <div className="card status-warn" style={{ padding: "14px 16px", boxShadow: "none" }}>
+          <p style={{ margin: 0, fontSize: 13.5, fontWeight: 600 }}>
+            Confirme a bandeira tarifária deste mês: ainda está em {FLAG_LABELS[period.tariff_flag]}?
+          </p>
+          <p style={{ margin: "4px 0 10px", fontSize: 12, color: "var(--color-text-muted)" }}>
+            A ANEEL pode mudar a bandeira todo mês — isso afeta o custo estimado do período inteiro.{" "}
+            <a
+              href="https://www.gov.br/aneel/pt-br/assuntos/noticias"
+              target="_blank"
+              rel="noopener noreferrer"
+              style={{ color: "inherit", textDecoration: "underline" }}
+            >
+              Ver anúncios da ANEEL
+            </a>
+          </p>
+          <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              style={{ flex: "1 1 auto" }}
+              disabled={confirmingFlag}
+              onClick={() => confirmBandeira(period.tariff_flag)}
+            >
+              {confirmingFlag ? "Confirmando..." : `Ainda é ${FLAG_LABELS[period.tariff_flag].split(" ")[0]}`}
+            </button>
+            <Link href="/configuracoes" className="btn btn-primary" style={{ flex: "1 1 auto", textAlign: "center" }}>
+              Mudou, editar
+            </Link>
+          </div>
         </div>
       )}
 
@@ -392,6 +472,15 @@ export default function DashboardPage() {
               <span className="meter-value-md">{s.daysRemaining} dias</span>
             </div>
           </div>
+
+          {comparison != null && (
+            <p style={{ fontSize: 12.5, color: "var(--color-text-muted)", margin: "8px 0 0" }}>
+              <span style={{ fontWeight: 700, color: comparison.diffPct > 0 ? "var(--color-alert-dark)" : "var(--color-primary-dark)" }}>
+                {comparison.diffPct > 0 ? "↑" : "↓"} {Math.abs(Math.round(comparison.diffPct))}%
+              </span>{" "}
+              vs. a média diária do período anterior ({fmtKwh(comparison.previousDailyAverageKwh, 2)} kWh)
+            </p>
+          )}
 
           {period.goal_kwh != null && (
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 12, background: "var(--color-bg)", borderRadius: "var(--radius-md)", padding: "10px 14px" }}>

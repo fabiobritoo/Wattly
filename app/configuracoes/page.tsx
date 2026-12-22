@@ -1,6 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { Suspense, useCallback, useEffect, useState } from "react";
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import InstallGuide, { useIsInstalled } from "@/components/InstallGuide";
 import ReadingsImport from "@/components/ReadingsImport";
 import { SettingsIcon } from "@/components/icons";
@@ -18,7 +20,13 @@ type Period = {
   tariff_flag: TariffFlag | null;
   flag_surcharge_rate: number | null;
   fixed_fees_reais: number | null;
+  isCurrent?: boolean;
 };
+
+function fmtDateShort(iso: string): string {
+  const [y, m, d] = iso.split("-");
+  return `${d}/${m}/${y.slice(2)}`;
+}
 
 /** Inclusive day count (day 1 = start_date itself), matching lib/calc.ts. */
 function totalDaysOf(startDate: string, endDate: string): number | null {
@@ -37,6 +45,21 @@ type TariffDefaults = {
 };
 
 export default function ConfiguracoesPage() {
+  return (
+    <Suspense fallback={<div className="empty-state" role="status">Carregando...</div>}>
+      <ConfiguracoesInner />
+    </Suspense>
+  );
+}
+
+function ConfiguracoesInner() {
+  const searchParams = useSearchParams();
+  // ?period=<id> opens this screen scoped to a SPECIFIC (possibly archived)
+  // period instead of always the current one — the entry point Histórico
+  // uses for "Editar dados" on any past period, so bandeira/tarifa/leituras
+  // can be corrected retroactively once the real bill arrives.
+  const periodIdParam = searchParams.get("period");
+
   const [period, setPeriod] = useState<Period | null>(null);
   const [defaults, setDefaults] = useState<TariffDefaults | null>(null);
   const [loading, setLoading] = useState(true);
@@ -128,8 +151,9 @@ export default function ConfiguracoesPage() {
 
   const load = useCallback(async () => {
     try {
+      const periodUrl = periodIdParam ? `/api/period?id=${periodIdParam}` : "/api/period";
       const [periodRes, defaultsRes] = await Promise.all([
-        fetch("/api/period", { cache: "no-store" }),
+        fetch(periodUrl, { cache: "no-store" }),
         fetch("/api/tariff-defaults", { cache: "no-store" }),
       ]);
       const periodData = await periodRes.json();
@@ -153,7 +177,7 @@ export default function ConfiguracoesPage() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [periodIdParam]);
 
   useEffect(() => {
     load();
@@ -292,6 +316,8 @@ export default function ConfiguracoesPage() {
     );
   }
 
+  const isHistorical = period != null && period.isCurrent === false;
+
   return (
     <>
       <h1 className="section-title" style={{ display: "flex", alignItems: "center", gap: 8 }}>
@@ -299,10 +325,27 @@ export default function ConfiguracoesPage() {
         Ajustes
       </h1>
 
+      {isHistorical && (
+        <div className="card" style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+          <p style={{ fontSize: 13, margin: 0 }}>
+            Editando um período arquivado ({fmtDateShort(period!.start_date)} – {fmtDateShort(period!.end_date)}).
+          </p>
+          <Link className="link-btn" href="/historico" style={{ flexShrink: 0, marginLeft: 10 }}>
+            ← Histórico
+          </Link>
+        </div>
+      )}
+
       <div className="card">
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
           <p className="card-label" style={{ marginBottom: 0 }}>
-            {mode === "new" ? "Novo período" : period ? "Editar período atual" : "Configurar período"}
+            {mode === "new"
+              ? "Novo período"
+              : period
+              ? isHistorical
+                ? "Editar período arquivado"
+                : "Editar período atual"
+              : "Configurar período"}
           </p>
           {mode === "edit" && period && (
             <a
@@ -564,7 +607,8 @@ export default function ConfiguracoesPage() {
                 Cancelar
               </button>
             ) : (
-              period && (
+              period &&
+              !isHistorical && (
                 <button className="btn btn-secondary" type="button" onClick={startNewPeriod}>
                   Iniciar novo período
                 </button>
@@ -575,7 +619,15 @@ export default function ConfiguracoesPage() {
       </div>
 
       {period && mode === "edit" && (
-        <ReadingsImport periodId={period.id} onImported={load} />
+        <>
+          <ReadingsImport periodId={period.id} onImported={load} />
+          <div className="card" style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+            <p style={{ fontSize: 13, margin: 0 }}>Exportar as leituras deste período em CSV</p>
+            <a className="link-btn" href={`/api/readings/export?period_id=${period.id}`}>
+              Exportar CSV
+            </a>
+          </div>
+        </>
       )}
 
       {!installed && (

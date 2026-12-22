@@ -1,8 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { HistoryIcon } from "@/components/icons";
 import { DATA_CHANGED_EVENT } from "@/lib/events";
+import ReadingForm from "@/components/ReadingForm";
+import AllReadingsModal from "@/components/AllReadingsModal";
 
 type DayConsumption = { date: string; consumption: number };
 
@@ -26,6 +29,14 @@ type PeriodEntry = {
   isCurrent: boolean;
   summary: Summary;
 };
+
+type Reading = { id: number; reading_at: string; kwh_reading: number };
+
+/** Percent change of `value` vs `base`, or null when there's nothing sound to divide by. */
+function pctChange(value: number | null, base: number | null): number | null {
+  if (value == null || base == null || base === 0) return null;
+  return ((value - base) / base) * 100;
+}
 
 function fmtBRL(v: number | null | undefined) {
   if (v === null || v === undefined || Number.isNaN(v)) return "—";
@@ -144,6 +155,31 @@ export default function HistoricoPage() {
   const [error, setError] = useState<string | null>(null);
   const [logView, setLogView] = useState<"dia" | "semana" | "mes">("dia");
 
+  // Viewing/editing readings of an arbitrary period (current or archived) —
+  // separate from the daily log table above, which only ever shows the
+  // CURRENT period's days. Readings are fetched on demand, only once the
+  // person actually asks to see them.
+  const [readingsPeriodId, setReadingsPeriodId] = useState<number | null>(null);
+  const [periodReadings, setPeriodReadings] = useState<Reading[]>([]);
+  const [loadingReadings, setLoadingReadings] = useState(false);
+  const [editingReading, setEditingReading] = useState<Reading | null>(null);
+  const [addingReadingTo, setAddingReadingTo] = useState<PeriodEntry | null>(null);
+
+  const loadReadingsFor = useCallback(async (periodId: number) => {
+    setLoadingReadings(true);
+    try {
+      const res = await fetch(`/api/readings?period_id=${periodId}`, { cache: "no-store" });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Erro ao carregar leituras.");
+      setPeriodReadings(data.readings ?? []);
+      setReadingsPeriodId(periodId);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Erro desconhecido.");
+    } finally {
+      setLoadingReadings(false);
+    }
+  }, []);
+
   const load = useCallback(async () => {
     try {
       const res = await fetch("/api/periods", { cache: "no-store" });
@@ -234,10 +270,18 @@ export default function HistoricoPage() {
         Compare o consumo entre os períodos que você já acompanhou.
       </p>
 
-      {periods.map((p) => {
+      {periods.map((p, i) => {
         const s = p.summary;
         const barWidth = s.hasReadings ? Math.max((s.accumulatedKwh / maxAccumulated) * 100, 3) : 0;
         const metGoal = p.goal_kwh != null && s.hasReadings ? !s.goalExceededNow : null;
+
+        // periods is ordered newest-first, so the entry right after this
+        // one in the array is the period that came right before it in time.
+        const previous = periods[i + 1] ?? null;
+        const diffPct =
+          s.hasReadings && previous?.summary.hasReadings
+            ? pctChange(s.dailyAverageKwh, previous.summary.dailyAverageKwh)
+            : null;
 
         return (
           <div className="card" key={p.id}>
@@ -245,7 +289,10 @@ export default function HistoricoPage() {
               <p className="period-range" style={{ margin: 0 }}>
                 {fmtDate(p.start_date)} — {fmtDate(p.end_date)}
               </p>
-              <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", justifyContent: "flex-end" }}>
+                <Link className="link-btn" href={`/configuracoes?period=${p.id}`}>
+                  Editar dados
+                </Link>
                 <a
                   className="link-btn"
                   href={`/api/report?period_id=${p.id}`}
@@ -262,6 +309,16 @@ export default function HistoricoPage() {
                 )}
               </div>
             </div>
+
+            {diffPct != null && (
+              <p style={{ fontSize: 12.5, margin: "4px 0 0", color: "var(--color-text-muted)" }}>
+                Média diária{" "}
+                <span style={{ fontWeight: 700, color: diffPct > 0 ? "var(--color-alert-dark)" : "var(--color-primary-dark)" }}>
+                  {diffPct > 0 ? "↑" : "↓"} {Math.abs(Math.round(diffPct))}%
+                </span>{" "}
+                vs. o período anterior
+              </p>
+            )}
 
             {!s.hasReadings ? (
               <p style={{ fontSize: 13, color: "var(--color-text-muted)", marginTop: 10 }}>
@@ -347,9 +404,62 @@ export default function HistoricoPage() {
                 )}
               </>
             )}
+
+            <div style={{ display: "flex", gap: 14, flexWrap: "wrap", marginTop: 12 }}>
+              <button
+                type="button"
+                className="link-btn"
+                style={{ fontSize: 12.5 }}
+                onClick={() => loadReadingsFor(p.id)}
+                disabled={loadingReadings && readingsPeriodId === p.id}
+              >
+                Ver leituras
+              </button>
+              <button
+                type="button"
+                className="link-btn"
+                style={{ fontSize: 12.5 }}
+                onClick={() => setAddingReadingTo(p)}
+              >
+                Adicionar leitura
+              </button>
+              {s.hasReadings && (
+                <a className="link-btn" style={{ fontSize: 12.5 }} href={`/api/readings/export?period_id=${p.id}`}>
+                  Exportar CSV
+                </a>
+              )}
+            </div>
           </div>
         );
       })}
+
+      {readingsPeriodId != null && (
+        <AllReadingsModal
+          readings={periodReadings}
+          onEdit={setEditingReading}
+          onClose={() => setReadingsPeriodId(null)}
+        />
+      )}
+
+      {(editingReading || addingReadingTo) && (
+        <ReadingForm
+          periodId={editingReading ? (readingsPeriodId as number) : (addingReadingTo as PeriodEntry).id}
+          lastKwh={null}
+          editingReading={editingReading ?? undefined}
+          onClose={() => {
+            setEditingReading(null);
+            setAddingReadingTo(null);
+          }}
+          onSaved={async () => {
+            // ReadingForm already broadcasts DATA_CHANGED_EVENT, which this
+            // page's own listener below uses to reload `periods` — only the
+            // open-readings-list state (specific to this page) needs an
+            // explicit refetch here.
+            const pid = editingReading ? readingsPeriodId : addingReadingTo?.id;
+            if (pid != null) await loadReadingsFor(pid);
+          }}
+        />
+      )}
     </>
   );
 }

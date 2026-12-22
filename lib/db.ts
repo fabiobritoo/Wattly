@@ -75,6 +75,15 @@ export async function migrate() {
   // period's goal stays correct even if its dates are edited afterwards
   // without resaving the goal itself. See lib/calc.ts effectiveGoalKwh().
   await sql`ALTER TABLE periods ADD COLUMN IF NOT EXISTS goal_kwh_per_day NUMERIC`;
+  // Tracks the last calendar month (YYYY-MM, in America/Recife) the bandeira
+  // tarifária was explicitly reviewed for this period — ANEEL can change the
+  // flag mid-period, and the app has no live feed for it, so the dashboard
+  // nudges the person to re-check it once a month instead of silently
+  // trusting whatever flag was set when the period was created (the root
+  // cause of a past cost-estimation bug: a stale flag quietly misprices an
+  // entire period). Any save of the period (including a one-tap "ainda é
+  // essa" confirm with no other change) stamps this to the current month.
+  await sql`ALTER TABLE periods ADD COLUMN IF NOT EXISTS bandeira_confirmed_month TEXT`;
 
   await sql`
     CREATE TABLE IF NOT EXISTS readings (
