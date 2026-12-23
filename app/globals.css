@@ -36,6 +36,10 @@
   --color-card-elevated: #ffffff;
   --color-border: #e6ebf3;
 
+  /* Tinted panel behind the "última medição" hero on the dashboard. */
+  --highlight-bg: #ecfdf3;
+  --highlight-border: #bbf0d0;
+
   /* Soft pastel arcs behind the rhythm gauge's colored zones. */
   --gauge-track-green: #dcfce7;
   --gauge-track-amber: #fef3c7;
@@ -186,6 +190,20 @@ button {
   font-weight: 500;
   color: var(--color-text-muted);
   margin-left: 4px;
+}
+
+.last-reading-hero {
+  background: var(--highlight-bg);
+  border: 1px solid var(--highlight-border);
+  border-radius: var(--radius-md);
+  padding: 14px 16px;
+  margin-top: 12px;
+}
+
+.last-reading-hero .meter-value {
+  font-size: 44px;
+  color: var(--color-primary-dark);
+  margin: 2px 0 4px;
 }
 
 .variation-up {
@@ -755,6 +773,9 @@ button {
     --color-card: #141c30; /* base surface, one step above page bg */
     --color-card-elevated: #1b2540; /* sheets/modals sit above cards */
     --color-border: #283350;
+
+    --highlight-bg: rgba(74, 222, 128, 0.10);
+    --highlight-border: rgba(74, 222, 128, 0.32);
 
     --gauge-track-green: rgba(74, 222, 128, 0.16);
     --gauge-track-amber: rgba(251, 191, 36, 0.16);

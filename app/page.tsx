@@ -312,9 +312,34 @@ export default function DashboardPage() {
           </Link>
         </div>
 
-        <p className="card-label" style={{ marginTop: 10, display: "flex", alignItems: "center", gap: 6 }}>
+        {s.hasReadings && s.lastReadingAt && (
+          // Hero: the meter's own last reading (what's physically on the
+          // medidor), not the period's accumulated consumption below.
+          <div className="last-reading-hero">
+            <p className="card-label" style={{ margin: 0 }}>
+              Última medição
+            </p>
+            <p className="meter-value">
+              {fmtKwh(Number(period.initial_kwh) + s.accumulatedKwh)}
+              <span className="meter-unit">kWh</span>
+            </p>
+            <p style={{ fontSize: 12.5, color: "var(--color-text-muted)", margin: 0 }}>
+              {fmtDateTime(s.lastReadingAt)}
+              {s.todayVariationKwh !== null && (
+                <>
+                  {" · "}
+                  <span className="variation-up">
+                    {s.todayVariationKwh >= 0 ? "↑" : "↓"} {fmtKwh(Math.abs(s.todayVariationKwh))} kWh vs. anterior
+                  </span>
+                </>
+              )}
+            </p>
+          </div>
+        )}
+
+        <p className="card-label" style={{ marginTop: 16, display: "flex", alignItems: "center", gap: 6 }}>
           <ConsumptionIcon size={14} />
-          Consumo atual
+          Consumo no período
         </p>
         <p className="meter-value">
           {fmtKwh(s.accumulatedKwh)}
@@ -328,22 +353,6 @@ export default function DashboardPage() {
             </span>
           </p>
         )}
-        {s.todayVariationKwh !== null && (
-          // The arrow encodes the sign (matches the ↑/↓ convention used for
-          // every other variation/comparison in the app), so the number
-          // itself is shown as an absolute value — a retroactive correction
-          // can legitimately lower a reading, and showing "↑" next to a
-          // negative value here used to read as self-contradictory.
-          <span className="variation-up">
-            {s.todayVariationKwh >= 0 ? "↑" : "↓"} {fmtKwh(Math.abs(s.todayVariationKwh))} kWh desde a última leitura
-          </span>
-        )}
-        {s.lastReadingAt && (
-          <p style={{ fontSize: 12, color: "var(--color-text-muted)", marginTop: 6 }}>
-            Última leitura: {fmtDateTime(s.lastReadingAt)}
-          </p>
-        )}
-
         {!s.hasReadings && (
           <p style={{ fontSize: 13, color: "var(--color-text-muted)", marginTop: 6 }}>
             Registre a primeira leitura para começar a ver a evolução.
